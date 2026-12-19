@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" name="viewport"/>
+<title>Smart Finder — 三维门店孪生与零售助手演示</title>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script src="./vendor/tailwindcss.js"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: { sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'system-ui', 'sans-serif'] }
+      }
+    }
+  };
+</script>
+<style>
+  :root {
+    --brand: #2563eb;
+    --emerald: #059669;
+    --ink: #0f172a;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+    color: var(--ink);
+    background: radial-gradient(1200px 800px at 65% 20%, #f8fafc 0%, #e8eef5 55%, #dbe4ef 100%);
+    -webkit-tap-highlight-color: transparent;
+  }
+  #scene { position: fixed; inset: 0; display: block; outline: none; touch-action: none; }
+
+  /* Glassmorphism Surfaces */
+  .glass {
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(18px) saturate(175%);
+    -webkit-backdrop-filter: blur(18px) saturate(175%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 18px 40px -18px rgba(15, 23, 42, 0.26), 0 2px 6px -2px rgba(15, 23, 42, 0.08);
+  }
+  .glass-dark {
+    background: rgba(15, 23, 42, 0.86);
+    backdrop-filter: blur(16px) saturate(165%);
+    -webkit-backdrop-filter: blur(16px) saturate(165%);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 18px 40px -16px rgba(2, 6, 23, 0.55);
+  }
+
+  /* Baseline-First Utility: ทุกองค์ประกอบในแถวเดียวกันอยู่ระนาบกลางเดียวกันเป๊ะ */
+  .row-base { display: flex; align-items: center; }
+  .btn-base {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    line-height: 1; white-space: nowrap; cursor: pointer; user-select: none;
+    transition: background-color .16s ease, color .16s ease, transform .14s ease, box-shadow .16s ease, border-color .16s ease;
+  }
+  .btn-base:active { transform: scale(0.98); }
+  .badge-base {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    line-height: 1; white-space: nowrap;
+  }
+  .tnum { font-feature-settings: 'tnum' 1; font-variant-numeric: tabular-nums; }
+  .scrollbar-thin::-webkit-scrollbar { width: 5px; height: 5px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); border-radius: 99px; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+  .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
+
+  /* Segmented Control */
+  .seg button[aria-pressed="true"] {
+    background: #ffffff; color: #1d4ed8;
+    box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.32);
+  }
+
+  /* Switch Toggle */
+  .toggle {
+    width: 36px; height: 20px; border-radius: 99px; background: #cbd5e1;
+    position: relative; transition: background .2s; flex: none; cursor: pointer; border: none;
+  }
+  .toggle::after {
+    content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s;
+  }
+  .toggle[aria-checked="true"] { background: #2563eb; }
+  .toggle[aria-checked="true"]::after { transform: translateX(16px); }
+
+  /* Range Slider */
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; height: 6px; border-radius: 99px;
+    background: #e2e8f0; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; border: 2.5px solid #2563eb; box-shadow: 0 2px 6px rgba(37,99,235,.35); cursor: pointer;
+  }
+
+  /* Live Dot Pulse */
+  .live-dot { animation: pulseDot 1.8s infinite; }
+  @keyframes pulseDot {
+    0% { box-shadow: 0 0 0 0 currentColor; }
+    70% { box-shadow: 0 0 0 7px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+
+  /* Loader */
+  #loader {
+    position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(900px 600px at 50% 40%, #ffffff 0%, #e9eef5 60%, #dbe3ee 100%);
+    transition: opacity .5s ease;
+  }
+  .shimmer {
+    background: linear-gradient(90deg, #2563eb 0%, #10b981 50%, #2563eb 100%);
+    background-size: 200% 100%; animation: shim 1.5s linear infinite;
+  }
+  @keyframes shim { from { background-position: 200% 0; } to { background-position: 0 0; } }
+
+  /* 3D Overlay Pins & Labels */
+  #pinLayer, #zoneLabelLayer { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+  .pin-card {
+    position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer;
+    transform: translate(-50%, -100%); will-change: transform;
+    transition: filter .15s ease;
+  }
+  .pin-card:hover { filter: brightness(1.05); z-index: 9; }
+  .user-pin {
+    position: absolute; left: 0; top: 0; pointer-events: none;
+    transform: translate(-50%, -100%); will-change: transform; z-index: 8;
+  }
+  .zone-chip {
+    position: absolute; left: 0; top: 0; pointer-events: none;
+    transform: translate(-50%, -50%); will-change: transform;
+  }
+
+  /* มุมมองจากสายตาลูกค้า: ลากนิ้วบนจอ = หันมอง (ไม่ให้เบราว์เซอร์เลื่อน/ซูมหน้า) และแสดงปุ่มเดินเสมอ */
+  body.eye-mode #scene { touch-action: none; cursor: grab; }
+  body.eye-mode #walkPad { display: grid; }
+  body.eye-mode #zoneLabelLayer { display: none; }
+
+  /* Tap-to-move Banner */
+  body.tap-move-mode #scene { cursor: crosshair; }
+
+  /* Responsive Layout Variables */
+  #topbar {
+    position: fixed; z-index: 20;
+    left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); top: calc(10px + var(--sat));
+    height: 54px; padding: 0 12px; gap: 10px;
+  }
+  #navBanner {
+    position: fixed; z-index: 18;
+    top: calc(70px + var(--sat)); left: 50%; transform: translateX(-50%);
+    max-width: min(680px, calc(100vw - 20px - var(--sal) - var(--sar)));
+    width: max-content;
+  }
+  #fabCol {
+    position: fixed; z-index: 17;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  #toast {
+    position: fixed; z-index: 30; left: 50%; transform: translateX(-50%);
+    bottom: calc(82px + var(--sab)); max-width: calc(100vw - 24px);
+    display: none; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  }
+  #toast.show { display: flex; animation: toastUp .26s cubic-bezier(.2,.8,.2,1); }
+  @keyframes toastUp { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+  /* Virtual Walk Pad */
+  #walkPad {
+    position: fixed; z-index: 17; display: none;
+    grid-template-columns: repeat(3, 44px); grid-auto-rows: 44px; gap: 5px;
+    touch-action: none; user-select: none;
+  }
+  #walkPad.show { display: grid; }
+  .wpad-btn {
+    border-radius: 12px; background: rgba(15, 23, 42, 0.75); color: #fff;
+    border: 1px solid rgba(255,255,255,0.28); font-size: 14px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .wpad-btn.on { background: #059669; transform: scale(0.94); }
+
+  /* ---------- DESKTOP / NOTEBOOK (≥ 1180px) ---------- */
+  @media (min-width: 1180px) {
+    #mobileDock { display: none !important; }
+    .panel-sheet {
+      position: fixed; z-index: 16; top: calc(74px + var(--sat)); bottom: calc(14px + var(--sab));
+      display: flex; flex-direction: column; overflow: hidden;
+      transition: transform .24s cubic-bezier(.2,.8,.2,1), opacity .2s ease;
+    }
+    #catalogPanel { left: calc(12px + var(--sal)); width: 372px; }
+    #rightStack {
+      position: fixed; z-index: 16; right: calc(12px + var(--sar));
+      top: calc(74px + var(--sat)); bottom: calc(14px + var(--sab)); width: 356px;
+      display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+    }
+    #rightStack > .panel-sheet {
+      position: relative; top: auto; bottom: auto; pointer-events: auto;
+    }
+    #routePanel { flex: 1 1 58%; min-height: 0; }
+    #gpsPanel { flex: 0 1 auto; max-height: 44%; }
+    body.hide-left #catalogPanel { transform: translateX(-106%); opacity: 0; pointer-events: none; }
+    body.hide-right #rightStack { transform: translateX(106%); opacity: 0; pointer-events: none; }
+    #fabCol { right: 380px; bottom: 18px; transition: right .24s ease; }
+    body.hide-right #fabCol { right: 16px; }
+    #walkPad { left: 396px; bottom: 18px; transition: left .24s ease; }
+    body.hide-left #walkPad { left: 16px; }
+    #navBanner { max-width: calc(100vw - 780px); }
+    .mob-sheet-bar { display: none !important; }
+  }
+
+  /* ---------- TABLET & MOBILE (< 1180px) ---------- */
+  @media (max-width: 1179.98px) {
+    #desktopPanelToggles { display: none !important; }
+    #rightStack { display: contents; }
+    #topbar { height: 50px; padding: 0 8px; gap: 6px; }
+    #topbar .brand-sub { display: none; }
+    #mobileDock {
+      position: fixed; z-index: 22;
+      left: calc(8px + var(--sal)); right: calc(8px + var(--sar)); bottom: calc(8px + var(--sab));
+      height: 56px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px;
+    }
+    .panel-sheet {
+      position: fixed; z-index: 19;
+      left: calc(8px + var(--sal)); right: calc(8px + var(--sar));
+      bottom: calc(70px + var(--sab));
+      height: 52dvh; max-height: calc(100dvh - 146px - var(--sat) - var(--sab));
+      display: none; flex-direction: column; overflow: hidden;
+    }
+    .panel-sheet.mob-open { display: flex; animation: sheetRise .22s cubic-bezier(.2,.8,.2,1); }
+    .panel-sheet.mob-tall { height: calc(100dvh - 138px - var(--sat) - var(--sab)); }
+    @keyframes sheetRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* แถบนำทางด้านบนสูงตามความยาวชื่อสินค้า (--nav-h ตั้งจาก app.js) → ปุ่มลอยและปุ่มเดินเลื่อนลงตาม ไม่ให้ถูกบัง */
+    #fabCol { right: calc(10px + var(--sar)); top: calc(74px + max(52px, var(--nav-h, 52px)) + var(--sat)); }
+    #walkPad { left: calc(10px + var(--sal)); top: calc(74px + max(52px, var(--nav-h, 52px)) + var(--sat)); }
+    #navBanner .nav-text { flex-basis: 100%; }
+    #navBanner {
+      top: calc(66px + var(--sat));
+      left: calc(8px + var(--sal)); right: calc(8px + var(--sar));
+      transform: none; width: auto; max-width: none;
+    }
+  }
+
+  /* Tablet Landscape / Large Portrait: Dock panels cleanly on right side so 3D stays wide */
+  @media (min-width: 740px) and (max-width: 1179.98px) {
+    .panel-sheet {
+      left: auto; width: min(400px, 48vw);
+      top: calc(122px + var(--sat)); bottom: calc(72px + var(--sab));
+      height: auto; max-height: none;
+    }
+    #fabCol { right: auto; left: calc(12px + var(--sal)); top: calc(122px + var(--sat)); }
+    #walkPad { left: calc(12px + var(--sal)); top: auto; bottom: calc(74px + var(--sab)); }
+  }
+
+  /* Small Mobile Portrait Tweaks */
+  @media (max-width: 639.98px) {
+    #roleSeg { display: none; }
+    #topbar .brand-title { font-size: 14px; }
+    #searchInput { font-size: 16px; } /* ป้องกัน iOS Auto-zoom เวลาแตะช่องค้นหา */
+    #searchInput::-webkit-search-cancel-button { display: none; } /* มีปุ่มล้างของระบบอยู่แล้ว ไม่ให้ขึ้น ✕ ซ้อนสองอัน */
+    #topGpsBtn .gps-txt-long { display: none; }
+    /* จอแคบ: ชื่อโซนยาวเบียดช่องค้นหาจนมองไม่เห็นคำที่พิมพ์ — ย่อชื่อโซน และขยายช่องค้นหาเต็มแถบตอนกำลังพิมพ์ */
+    #topGpsLabel { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #topbar:has(#searchInput:focus) .brand-title, #topbar:has(#searchInput:focus) #topGpsBtn { display: none; }
+  }
+</style>
+<meta content="面向远程操作零售机器人的三维门店孪生与空间交互界面概念演示。逛店、定位商品、规划取货路线，并以机器人第一视角查看门店。" name="description"/><meta content="noindex, nofollow" name="robots"/><meta content="#2563eb" name="theme-color"/><meta content="Smart Finder — 三维门店孪生与零售助手演示" property="og:title"/><meta content="零售机器人概念演示：三维门店漫游、取货路线规划、机器人第一视角，以及智能助手生成任务清单。" property="og:description"/><meta content="website" property="og:type"/><meta content="summary" name="twitter:card"/><style>@font-face{font-family:'Inter';src:url('./vendor/fonts/InterVariable.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap;}</style><link href="./favicon.svg" rel="icon" type="image/svg+xml"/><link href="./overlay.css" rel="stylesheet"/></head>
+<body>
+<canvas aria-label="三维门店与建材仓库平面图" id="scene" tabindex="0"></canvas>
+<!-- LOADER -->
+<div aria-live="polite" id="loader" role="status">
+<div class="text-center px-6">
+<div class="mx-auto mb-4 w-14 h-14 rounded-2xl shimmer flex items-center justify-center shadow-xl shadow-blue-600/30">
+<svg fill="none" height="28" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24" width="28"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+</div>
+<div class="text-xl font-extrabold tracking-tight text-slate-900">Smart Finder <span class="text-blue-600">3D</span></div>
+<div class="mt-1.5 text-sm text-slate-500 font-medium" id="loaderText">正在生成三维门店和商品目录…</div>
+<div class="mt-4 w-64 h-1.5 mx-auto rounded-full bg-slate-200 overflow-hidden">
+<div class="h-full bg-blue-600 rounded-full transition-all duration-300" id="loaderBar" style="width:10%"></div>
+</div>
+</div>
+</div>
+<!-- TOP HEADER BAR -->
+<header class="glass rounded-2xl row-base" id="topbar">
+<div class="row-base gap-2.5 flex-none">
+<div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-emerald-600 flex items-center justify-center shadow-md shadow-blue-600/25 flex-none">
+<svg fill="none" height="19" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3" viewbox="0 0 24 24" width="19"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+</div>
+<div class="leading-tight">
+<h1 class="brand-title m-0 font-extrabold text-[15px] tracking-tight text-slate-900 whitespace-nowrap">Smart Finder</h1>
+<div class="brand-sub text-[10px] font-semibold text-slate-500 whitespace-nowrap">三维门店孪生 · 商品定位与导购</div>
+</div>
+</div>
+<!-- ช่องค้นหาหลัก -->
+<div class="relative flex-1 min-w-0 max-w-md">
+<svg class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" fill="none" height="16" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24" width="16"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input autocomplete="off" class="w-full h-9 pl-9 pr-8 rounded-xl bg-slate-100/90 border border-slate-200/90 text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35 focus:bg-white" enterkeyhint="search" id="searchInput" placeholder="搜索商品，例如：电线、断路器、PVC 管、水泥、电钻…" type="search"/>
+<button aria-label="清除搜索" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-300/80 text-slate-700 text-[11px] font-bold items-center justify-center hover:bg-slate-400/80" id="btnClearSearch" type="button">✕</button>
+</div>
+<!-- สวิตช์บทบาท: ลูกค้า / พนักงาน / ช่าง -->
+<div aria-label="用户模式" class="seg row-base gap-0.5 p-1 rounded-xl bg-slate-100 text-xs font-bold text-slate-600 flex-none" id="roleSeg" role="group">
+<button aria-pressed="true" class="btn-base h-7 px-2.5 rounded-lg" data-role="customer" type="button">顾客</button>
+<button aria-pressed="false" class="btn-base h-7 px-2.5 rounded-lg" data-role="staff" type="button">员工</button>
+<button aria-pressed="false" class="btn-base h-7 px-2.5 rounded-lg" data-role="contractor" type="button">施工师傅</button>
+</div>
+<div class="flex-1 hidden xl:block"></div>
+<!-- สถานะ GPS ด่วน -->
+<button class="btn-base h-9 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex-none hover:bg-emerald-100/80" id="topGpsBtn" type="button">
+<span class="w-2 h-2 rounded-full bg-emerald-500 text-emerald-500 live-dot" id="topGpsDot"></span>
+<span id="topGpsLabel">顾客入口</span>
+<span class="gps-txt-long text-[11px] font-semibold text-emerald-600" id="topGpsSub">· 可导航</span>
+</button>
+<!-- ปุ่มพับแผงซ้าย/ขวาบนจอ Notebook -->
+<div class="row-base gap-1.5 flex-none" id="desktopPanelToggles">
+<button class="btn-base h-9 px-2.5 rounded-xl bg-white/80 border border-slate-200 text-xs font-bold text-slate-700 hover:bg-white" id="btnToggleLeft" title="隐藏 / 显示商品列表" type="button">
+<span>商品</span>
+</button>
+<button class="btn-base h-9 px-2.5 rounded-xl bg-white/80 border border-slate-200 text-xs font-bold text-slate-700 hover:bg-white" id="btnToggleRight" title="隐藏 / 显示路线和 GPS" type="button">
+<span>路线</span><span class="badge-base min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-extrabold tnum" id="deskSelBadge">0</span>
+</button>
+</div>
+</header>
+<!-- แถบสรุปการนำทางจุดถัดไป (แสดงเหนือฉาก 3 มิติ) -->
+<section aria-live="polite" class="glass-dark text-white rounded-2xl px-3 py-2 shadow-xl hidden" id="navBanner">
+<div class="row-base justify-between gap-x-2.5 gap-y-1.5 flex-wrap">
+<div class="nav-text row-base gap-2 min-w-0 flex-1">
+<span class="badge-base w-6 h-6 rounded-lg bg-emerald-500 text-white text-xs font-extrabold flex-none tnum" id="navStepBadge">1</span>
+<div class="min-w-0 flex-1">
+<div class="row-base gap-1.5 text-xs font-bold truncate">
+<span class="truncate" id="navNextName">正在计算下一站…</span>
+</div>
+<div class="row-base gap-2 text-[11px] text-slate-300 mt-0.5 flex-wrap">
+<span class="font-bold text-amber-300" id="navNextLoc">—</span>
+<span>·</span>
+<span class="tnum text-emerald-300 font-semibold" id="navNextDist">还有 0 米</span>
+<span class="hidden sm:inline">·</span>
+<span class="hidden sm:inline text-slate-300 tnum" id="navTotalInfo">共 0 米</span>
+</div>
+</div>
+</div>
+<div class="row-base gap-1.5 flex-none ml-auto">
+<button class="btn-base h-8 px-2.5 rounded-xl bg-white/15 border border-white/20 text-xs font-bold text-white hover:bg-white/25" id="btnBannerZoom" type="button">
+        查看此点
+      </button>
+<button class="btn-base h-8 px-2.5 rounded-xl bg-blue-600 text-xs font-bold text-white hover:bg-blue-500" id="btnBannerPick" type="button">
+        已取货 ✓
+      </button>
+<button class="btn-base h-8 px-3 rounded-xl bg-emerald-500 text-xs font-extrabold text-white hover:bg-emerald-400 shadow-md shadow-emerald-600/30" id="btnBannerWalk" type="button">
+<span id="bannerWalkTxt">开始导航</span>
+</button>
+</div>
+</div>
+</section>
+<!-- แผงซ้าย: ค้นหาและเลือกสินค้า (Catalog Panel) -->
+<aside aria-label="搜索并选择商品" class="panel-sheet glass rounded-2xl" data-mob="catalog" id="catalogPanel">
+<!-- แถบหัวแผงสำหรับมือถือ/แท็บเล็ต -->
+<div class="mob-sheet-bar row-base justify-between px-3.5 pt-2.5 pb-1 border-b border-slate-200/70">
+<span class="text-xs font-extrabold text-slate-700">选择要定位的商品（可多选）</span>
+<div class="row-base gap-1.5">
+<button class="mob-expand btn-base h-7 px-2 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-600" type="button">展开 / 收起</button>
+<button aria-label="关闭面板" class="mob-close btn-base w-7 h-7 rounded-lg bg-slate-100 text-xs font-bold text-slate-600" type="button">✕</button>
+</div>
+</div>
+<!-- สลับมุมมองผู้ใช้งานบนจอมือถือเล็ก -->
+<div class="px-3 pt-2.5 sm:hidden">
+<div class="seg grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-bold text-slate-600" id="roleSegMob">
+<button aria-pressed="true" class="btn-base h-7 rounded-lg" data-role="customer" type="button">顾客</button>
+<button aria-pressed="false" class="btn-base h-7 rounded-lg" data-role="staff" type="button">员工</button>
+<button aria-pressed="false" class="btn-base h-7 rounded-lg" data-role="contractor" type="button">施工师傅</button>
+</div>
+</div>
+<!-- ชุดสินค้าตัวอย่างด่วน (Quick Multi-Item Presets) -->
+<div class="px-3 pt-2.5 pb-1.5">
+<div class="row-base justify-between mb-1.5">
+<span class="text-[11px] font-extrabold text-slate-500">示例清单（一键固定多个商品）</span>
+<span class="text-[11px] font-bold text-blue-700 tnum" id="catalogCount">2,000 件商品</span>
+</div>
+<div class="flex gap-1.5 overflow-x-auto scrollbar-none pb-1" id="presetBar"></div>
+</div>
+<!-- หมวดหมู่สินค้า -->
+<div class="px-3 pb-2 border-b border-slate-200/70">
+<div class="flex gap-1.5 overflow-x-auto scrollbar-none pb-0.5" id="catBar"></div>
+<div class="row-base justify-between gap-2 mt-2">
+<div class="seg row-base gap-0.5 p-0.5 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-600" id="locFilterSeg">
+<button aria-pressed="true" class="btn-base h-6 px-2 rounded-md" data-loc="all" type="button">全部区域</button>
+<button aria-pressed="false" class="btn-base h-6 px-2 rounded-md" data-loc="self" type="button">自选</button>
+<button aria-pressed="false" class="btn-base h-6 px-2 rounded-md" data-loc="bulk" type="button">托盘 / 大件</button>
+</div>
+<button class="btn-base h-6 px-2 rounded-lg bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-700 hover:bg-blue-100" id="btnSelectVisible" type="button">
+        + 选择前 5 项
+      </button>
+</div>
+</div>
+<!-- รายการสินค้า -->
+<div class="flex-1 overflow-y-auto scrollbar-thin p-2.5 space-y-2" id="productList"></div>
+</aside>
+<!-- ฝั่งขวา: รายการสินค้าที่เลือกนำทาง + แผง GPS มือถือ -->
+<div id="rightStack">
+<!-- แผงรายการสินค้าที่ปักหมุดและลำดับเดินหยิบ (Route & Selected Items Panel) -->
+<aside aria-label="已选商品与取货顺序" class="panel-sheet glass rounded-2xl" data-mob="route" id="routePanel">
+<div class="mob-sheet-bar row-base justify-between px-3.5 pt-2.5 pb-1 border-b border-slate-200/70">
+<span class="text-xs font-extrabold text-slate-700">已固定商品与路线</span>
+<div class="row-base gap-1.5">
+<button class="mob-expand btn-base h-7 px-2 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-600" type="button">展开 / 收起</button>
+<button aria-label="关闭面板" class="mob-close btn-base w-7 h-7 rounded-lg bg-slate-100 text-xs font-bold text-slate-600" type="button">✕</button>
+</div>
+</div>
+<div class="px-3.5 pt-3 pb-2.5 border-b border-slate-200/70">
+<div class="row-base justify-between gap-2">
+<div class="row-base gap-2">
+<span class="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center text-xs font-extrabold tnum" id="selCountBadge">0</span>
+<h2 class="m-0 text-sm font-extrabold text-slate-900">已选商品</h2>
+</div>
+<div class="row-base gap-1.5">
+<button class="btn-base h-7 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-sm" id="btnStartWalk" type="button">
+<span id="startWalkLabel">🚶 开始导航</span>
+</button>
+<button class="btn-base h-7 px-2 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200" id="btnClearList" type="button">
+            清空
+          </button>
+</div>
+</div>
+<!-- การ์ดสรุประยะเดินและราคารวม -->
+<div class="grid grid-cols-3 gap-1.5 mt-2.5 text-center">
+<div class="rounded-xl bg-slate-50/90 border border-slate-200/70 py-1.5 px-1">
+<div class="text-[10px] font-semibold text-slate-500">步行总距离</div>
+<div class="text-xs font-extrabold text-emerald-700 tnum mt-0.5" id="sumDist">0 米</div>
+</div>
+<div class="rounded-xl bg-slate-50/90 border border-slate-200/70 py-1.5 px-1">
+<div class="text-[10px] font-semibold text-slate-500">预计步行</div>
+<div class="text-xs font-extrabold text-slate-800 tnum mt-0.5" id="sumTime">0 分钟</div>
+</div>
+<div class="rounded-xl bg-slate-50/90 border border-slate-200/70 py-1.5 px-1">
+<div class="text-[10px] font-semibold text-slate-500" id="sumPriceLbl">预估合计</div>
+<div class="text-xs font-extrabold text-blue-700 tnum mt-0.5" id="sumPrice">฿0</div>
+</div>
+</div>
+<div class="row-base justify-between mt-2 text-xs">
+<span class="font-semibold text-slate-600">自动优化取货路线</span>
+<button aria-checked="true" aria-label="自动优化取货路线" class="toggle" id="tglOptimizeRoute" role="switch" type="button"></button>
+</div>
+</div>
+<!-- รายการหมุดที่เลือก -->
+<div class="flex-1 overflow-y-auto scrollbar-thin p-2.5 space-y-2" id="selectedList"></div>
+</aside>
+<!-- แผงควบคุมระบบ GPS มือถือ และตำแหน่งผู้ใช้ (GPS & Settings Panel) -->
+<aside aria-label="手机 GPS 与设置" class="panel-sheet glass rounded-2xl" data-mob="gps" id="gpsPanel">
+<div class="mob-sheet-bar row-base justify-between px-3.5 pt-2.5 pb-1 border-b border-slate-200/70">
+<span class="text-xs font-extrabold text-slate-700">手机 GPS 与当前位置</span>
+<div class="row-base gap-1.5">
+<button class="mob-expand btn-base h-7 px-2 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-600" type="button">展开 / 收起</button>
+<button aria-label="关闭面板" class="mob-close btn-base w-7 h-7 rounded-lg bg-slate-100 text-xs font-bold text-slate-600" type="button">✕</button>
+</div>
+</div>
+<div class="p-3 overflow-y-auto scrollbar-thin space-y-2.5">
+<div class="row-base justify-between">
+<div class="row-base gap-2">
+<span class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+<svg fill="none" height="14" stroke="currentColor" stroke-width="2.4" viewbox="0 0 24 24" width="14"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>
+</span>
+<h2 class="m-0 text-sm font-extrabold text-slate-900">您的位置（手机 GPS）</h2>
+</div>
+<span class="badge-base px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold" id="gpsModePill">室内模拟模式</span>
+</div>
+<!-- สลับโหมด GPS 3 รูปแบบ -->
+<div class="seg grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-bold text-slate-600" id="gpsModeSeg">
+<button aria-pressed="false" class="btn-base h-8 rounded-lg" data-gpsmode="real" type="button">📡 手机实时 GPS</button>
+<button aria-pressed="false" class="btn-base h-8 rounded-lg" data-gpsmode="walk" type="button">🚶 自动行走</button>
+<button aria-pressed="true" class="btn-base h-8 rounded-lg" data-gpsmode="sim" type="button">👆 指定位置</button>
+</div>
+<!-- กล่องข้อมูลพิกัดปัจจุบัน -->
+<div class="rounded-xl bg-slate-50/95 border border-slate-200/80 p-2.5 text-xs space-y-1.5">
+<div class="row-base justify-between gap-2">
+<span class="text-slate-500 font-medium">所在区域：</span>
+<span class="font-bold text-slate-800 truncate" id="userZoneTxt">顾客入口（南侧）</span>
+</div>
+<div class="row-base justify-between gap-2">
+<span class="text-slate-500 font-medium">店内坐标 / GPS：</span>
+<span class="font-semibold text-blue-700 tnum" id="userCoordTxt">X 18.5, Z 15.8 米</span>
+</div>
+<div class="hidden pt-1.5 border-t border-slate-200/80 space-y-2" id="realGpsBox">
+<div class="row-base justify-between text-[11px]">
+<span class="text-slate-500">信号精度：</span>
+<span class="font-bold text-emerald-700 tnum" id="gpsAccTxt">等待卫星信号…</span>
+</div>
+<div class="grid grid-cols-2 gap-1.5">
+<button class="btn-base h-8 px-2 rounded-lg bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700" id="btnCalibrateEntrance" type="button">
+              📌 设此处为入口
+            </button>
+<button class="btn-base h-8 px-2 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50" id="btnCompassPerm" type="button">
+              🧭 开启方向传感器
+            </button>
+</div>
+<div>
+<div class="row-base justify-between text-[11px] mb-1">
+<span class="text-slate-500 font-medium">调整门店朝向（北）</span>
+<span class="font-bold text-blue-700 tnum" id="valNorthDeg">0°（正北）</span>
+</div>
+<input aria-label="调整门店北向角度" class="w-full" id="sldNorthDeg" max="355" min="0" step="5" type="range" value="0"/>
+</div>
+</div>
+<div class="text-[11px] text-slate-500 leading-snug" id="gpsStatusMsg">
+          到场后可点击“📡 手机实时 GPS”，或在下方选择预设位置测试路线。
+        </div>
+</div>
+<!-- ย้ายจุดยืนด่วน / ปุ่มเดินจำลอง -->
+<div>
+<div class="row-base justify-between mb-1.5">
+<span class="text-[11px] font-bold text-slate-600">快速前往关键位置</span>
+<button class="btn-base h-6 px-2 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700 hover:bg-slate-200/70" id="btnToggleWalkPad" type="button">
+            🕹️ 屏幕行走键
+          </button>
+</div>
+<div class="grid grid-cols-2 gap-1.5 text-[11px]" id="quickSpots"></div>
+</div>
+<!-- ตั้งค่าการเดินและการแสดงผล 3 มิติ -->
+<div class="pt-2 border-t border-slate-200/80 space-y-2 text-xs">
+<div class="row-base justify-between">
+<span class="font-medium text-slate-600">镜头跟随我的位置</span>
+<button aria-checked="false" aria-label="镜头跟随我的位置" class="toggle" id="tglFollowUser" role="switch" type="button"></button>
+</div>
+<div class="row-base justify-between">
+<span class="font-medium text-slate-600">导航速度</span>
+<div class="seg row-base gap-0.5 p-0.5 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-600" id="walkSpeedSeg">
+<button aria-pressed="false" class="btn-base h-6 px-2 rounded-md" data-spd="1.35" type="button">正常</button>
+<button aria-pressed="true" class="btn-base h-6 px-2 rounded-md" data-spd="2.8" type="button">快 2x</button>
+<button aria-pressed="false" class="btn-base h-6 px-2 rounded-md" data-spd="5.0" type="button">演示 4x</button>
+</div>
+</div>
+<div class="row-base justify-between">
+<span class="font-medium text-slate-600">3D 画质 <span class="text-[10px] text-slate-400" id="gfxNow"></span></span>
+<div class="seg row-base gap-0.5 p-0.5 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600" id="gfxSeg">
+<button aria-pressed="true" class="btn-base h-6 px-1.5 rounded-md" data-gfx="auto" type="button">自动</button>
+<button aria-pressed="false" class="btn-base h-6 px-1.5 rounded-md" data-gfx="high" type="button">高</button>
+<button aria-pressed="false" class="btn-base h-6 px-1.5 rounded-md" data-gfx="mid" type="button">中</button>
+<button aria-pressed="false" class="btn-base h-6 px-1.5 rounded-md" data-gfx="low" type="button">低</button>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+<!-- ปุ่มลอยควบคุมด่วนบนหน้าจอ 3 มิติ (Floating Action Buttons) -->
+<div aria-label="视角与位置控制" id="fabCol">
+<button aria-label="打开 / 关闭第一视角" aria-pressed="false" class="glass btn-base w-11 h-11 rounded-2xl text-slate-800 hover:bg-white shadow-lg" id="btnEyeView" title="第一视角（如同拿着手机在店内行走）" type="button">
+<svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24" width="20"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+</button>
+<button aria-label="回到我的位置" class="glass btn-base w-11 h-11 rounded-2xl text-slate-800 hover:bg-white shadow-lg" id="btnMyPos" title="回到我的位置 / 视线回正" type="button">
+<svg fill="none" height="20" stroke="#059669" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewbox="0 0 24 24" width="20"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>
+</button>
+<button class="glass btn-base w-11 h-11 rounded-2xl text-slate-800 hover:bg-white shadow-lg" id="btnQuickGps" title="使用 / 切换手机实时 GPS" type="button">
+<svg fill="none" height="20" stroke="#2563eb" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24" width="20"><path d="M12 2a10 10 0 0 1 10 10"></path><path d="M12 6a6 6 0 0 1 6 6"></path><circle cx="12" cy="12" r="2"></circle><path d="M12 22a10 10 0 0 1-10-10"></path></svg>
+</button>
+<button class="glass btn-base w-11 h-11 rounded-2xl text-slate-800 hover:bg-white shadow-lg" id="btnTapMove" title="点击地面移动我的位置" type="button">
+<svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1" viewbox="0 0 24 24" width="20"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"></path><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>
+</button>
+<button class="glass btn-base w-11 h-11 rounded-2xl text-xs font-extrabold text-slate-800 hover:bg-white shadow-lg" id="btnToggle2D" title="切换 2D / 3D 视图" type="button">
+<span id="lbl2D3D">2D</span>
+</button>
+<button class="glass btn-base w-11 h-11 rounded-2xl text-slate-800 hover:bg-white shadow-lg" id="btnHomeView" title="查看全场概览" type="button">
+<svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1" viewbox="0 0 24 24" width="20"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path></svg>
+</button>
+</div>
+<!-- ปุ่มกดเดินจำลองบนหน้าจอ (สำหรับมือถือ/แท็บเล็ต/โน้ตบุ๊ก) -->
+<div aria-label="模拟行走控制" id="walkPad">
+<button aria-label="向北走" class="wpad-btn col-start-2" data-wkey="up" type="button">▲</button>
+<button aria-label="向左走" class="wpad-btn col-start-1" data-wkey="left" type="button">◀</button>
+<button aria-label="向南走" class="wpad-btn" data-wkey="down" type="button">▼</button>
+<button aria-label="向右走" class="wpad-btn" data-wkey="right" type="button">▶</button>
+</div>
+<!-- แถบเมนูด้านล่างสำหรับ มือถือ และ แท็บเล็ต -->
+<nav aria-label="手机和平板主导航" class="glass rounded-2xl" id="mobileDock">
+<button aria-pressed="true" class="btn-base flex-col gap-1 rounded-xl text-[11px] font-bold text-blue-700 bg-blue-50/90" data-mobtab="map" type="button">
+<svg fill="none" height="19" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24" width="19"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" x2="8" y1="2" y2="18"></line><line x1="16" x2="16" y1="6" y2="22"></line></svg>
+<span>3D 地图</span>
+</button>
+<button aria-pressed="false" class="btn-base flex-col gap-1 rounded-xl text-[11px] font-bold text-slate-600" data-mobtab="catalog" type="button">
+<svg fill="none" height="19" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24" width="19"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<span>查找商品</span>
+</button>
+<button aria-pressed="false" class="btn-base relative flex-col gap-1 rounded-xl text-[11px] font-bold text-slate-600" data-mobtab="route" type="button">
+<svg fill="none" height="19" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24" width="19"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+<span>已选</span>
+<span class="badge-base absolute top-1 right-3 min-w-[17px] h-[17px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-extrabold tnum" id="mobSelBadge">0</span>
+</button>
+<button aria-pressed="false" class="btn-base flex-col gap-1 rounded-xl text-[11px] font-bold text-slate-600" data-mobtab="gps" type="button">
+<svg fill="none" height="19" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24" width="19"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>
+<span>手机 GPS</span>
+</button>
+</nav>
+<!-- TOAST NOTIFICATION -->
+<div aria-live="polite" class="glass-dark text-white text-xs font-semibold shadow-xl" id="toast" role="status"></div>
+<!-- 3D OVERLAY LAYERS -->
+<div id="zoneLabelLayer"></div>
+<div id="pinLayer"></div>
+<script type="importmap">{
+  "imports": {
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}</script>
+<script src="./app.js" type="module"></script>
+<script src="./overlay.js" defer></script>
+</body>
+</html>
